@@ -14,7 +14,7 @@
 - **可对照**：与 LangChain4j 项目 star-knowledge-assistant 同题实现，看清两个框架的取舍
 - **诚实边界**：单机实验项目，不追求生产可用；没实测过的结论一律标注「待验证」
 
-目前已走完 M0–M6，MCP 在路线图上。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
+目前已走完 M0–M7，M8 工程化在路线图上。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
 
 ## 技术栈
 
@@ -25,6 +25,7 @@
 | Spring AI | 2.0.2（OpenAI starter 已启用，OpenAI 兼容协议接入 DeepSeek） |
 | 模型服务 | DeepSeek 官方，默认 `deepseek-chat` |
 | 嵌入模型 | 本地 ONNX `bge-small-zh-v1.5`（512 维，不调用远程 embedding API） |
+| MCP | 服务端（streamable HTTP，`/api/mcp`），暴露只读工具 |
 | 数据库 | MySQL 8（多轮记忆，库 `polaris_ai`，表 `chat_message`） |
 | 构建 | Maven |
 
@@ -94,6 +95,12 @@ curl -X POST http://localhost:8103/api/rag/chat \
 # {"content":"4","sources":[{"source":"polaris-rag.md",...}]}
 ```
 
+MCP 服务端不走普通 REST curl；应用启动后端点位于 `/api/mcp`（streamable HTTP），暴露 `getCurrentTime` / `calculate`。用真实的 MCP SDK 客户端验收：
+
+```bash
+MCP_SMOKE=true JAVA_HOME=/e/Java/jdk-21.0.5 mvn -Dtest=McpServerSmokeTest test
+```
+
 同一 `conversationId` 连续请求即可多轮对话；换 ID 即新会话。两个接口共享同一套记忆。
 
 中文请求体建议先写入 UTF-8 文件，再用 `curl --data-binary @文件`，避免 Windows 终端编码问题。
@@ -105,6 +112,7 @@ curl -X POST http://localhost:8103/api/rag/chat \
 - [docs/05-当前实现与验证](docs/05-当前实现与验证.md) —— 已经有什么、验证到什么程度
 - [docs/06-风险与待验证](docs/06-风险与待验证.md) —— 实测事实与待验证项
 - [docs/20-RAG-概述](docs/20-RAG-概述.md) —— M6：本地嵌入、切片、检索与评估
+- [docs/30-MCP-客户端与服务端](docs/30-MCP-客户端与服务端.md) —— M7：MCP 服务端与客户端验收
 
 ## 目录
 
@@ -138,5 +146,6 @@ dev/polaris-ai
 - ✅ M4 结构化输出与提示词（2026-11-16 验证通过）
 - ✅ M5 工具调用（2026-11-16 验证通过）
 - ✅ M6 RAG 基础链路（2026-11-25：本地嵌入 + 检索问答，Hit@4 10/10）
+- ✅ M7 MCP 服务端（2026-11-27：streamable HTTP，跨进程工具调用验收通过）
 
 完整计划见 [docs/03-路线图与里程碑](docs/03-路线图与里程碑.md)。

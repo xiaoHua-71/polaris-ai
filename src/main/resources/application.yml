@@ -32,6 +32,16 @@ spring:
         max-calls-per-tool-default: 3
         max-total-tool-calls: 5
         on-limit-exceeded: RETURN_ERROR_RESPONSE
+    mcp:
+      server:
+        enabled: ${MCP_SERVER_ENABLED:true}
+        name: polaris-mcp-server
+        version: 0.0.1
+        protocol: streamable
+        type: sync
+        instructions: "Polaris 只读工具：查询指定时区当前时间、计算算术表达式。"
+        streamable-http:
+          mcp-endpoint: /mcp
   datasource:
     url: "jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:polaris_ai}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&connectTimeout=5000&socketTimeout=30000"
     username: root

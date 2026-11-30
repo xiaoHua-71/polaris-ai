@@ -25,6 +25,10 @@
 
 8. [RAG 问答](8-RAG问答.md) —— `POST /api/rag/chat`，无记忆，返回回答与检索来源
 
+## M7 · MCP 服务端
+
+无前端改动：MCP 是给外部客户端使用的协议端点（`/api/mcp`），现有页面不需要接入。
+
 > 前置：M2 的 1–4 已完成，`conversationId` 已接入。
 >
 > 主版本位于后端仓库 `polaris-ai/docs/frontend/`；前端仓库 `docs/` 下是同内容副本。有冲突以主版本为准。
