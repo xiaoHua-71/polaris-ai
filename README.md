@@ -14,7 +14,7 @@
 - **可对照**：与 LangChain4j 项目 star-knowledge-assistant 同题实现，看清两个框架的取舍
 - **诚实边界**：单机实验项目，不追求生产可用；没实测过的结论一律标注「待验证」
 
-目前已走完 M0–M7，M8 工程化在路线图上。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
+目前已走完 M0–M8，M9 前端演示为可选项。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
 
 ## 技术栈
 
@@ -26,6 +26,7 @@
 | 模型服务 | DeepSeek 官方，默认 `deepseek-chat` |
 | 嵌入模型 | 本地 ONNX `bge-small-zh-v1.5`（512 维，不调用远程 embedding API） |
 | MCP | 服务端（streamable HTTP，`/api/mcp`），暴露只读工具 |
+| 观测 | Actuator + Micrometer，`ai_usage` 结构化日志，统一错误体 |
 | 数据库 | MySQL 8（多轮记忆，库 `polaris_ai`，表 `chat_message`） |
 | 构建 | Maven |
 
@@ -54,7 +55,7 @@ mvn spring-boot:run
 
 服务端口 `8103`，上下文路径 `/api`。MySQL 地址、库名、用户名可分别用 `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USERNAME` 覆盖，默认 `localhost:3306/polaris_ai`、`root`。
 
-> 没有 key 也能启动，但调用 `/api/chat` 会失败；MySQL 不可用则启动失败。这是 M2 起的有意变化，详见 [docs/11](docs/11-对话记忆.md)。
+> M8 起**缺 `DEEPSEEK_API_KEY` 会直接启动失败**；MySQL 不可用也会启动失败（M2 起）。错误 key / 错误 model 在第一次调用时返回可区分的 502 错误。
 
 ## 接口
 
@@ -95,6 +96,22 @@ curl -X POST http://localhost:8103/api/rag/chat \
 # {"content":"4","sources":[{"source":"polaris-rag.md",...}]}
 ```
 
+错误响应（M8 起统一）：
+
+```json
+{"code":"MODEL_AUTH_FAILED","message":"模型鉴权失败，请检查 DEEPSEEK_API_KEY 是否有效","traceId":"..."}
+```
+
+可观测性：
+
+```bash
+curl http://localhost:8103/api/actuator/health
+curl http://localhost:8103/api/actuator/metrics/polaris.ai.tokens
+curl http://localhost:8103/api/actuator/metrics/polaris.ai.cost
+```
+
+每次模型调用会输出一行 `ai_usage ...` 日志，包含模型、耗时、prompt/completion tokens 与估算成本。本地限流默认 120 次/分钟，可用 `RATE_LIMIT_RPM` 覆盖。
+
 MCP 服务端不走普通 REST curl；应用启动后端点位于 `/api/mcp`（streamable HTTP），暴露 `getCurrentTime` / `calculate`。用真实的 MCP SDK 客户端验收：
 
 ```bash
@@ -113,6 +130,7 @@ MCP_SMOKE=true JAVA_HOME=/e/Java/jdk-21.0.5 mvn -Dtest=McpServerSmokeTest test
 - [docs/06-风险与待验证](docs/06-风险与待验证.md) —— 实测事实与待验证项
 - [docs/20-RAG-概述](docs/20-RAG-概述.md) —— M6：本地嵌入、切片、检索与评估
 - [docs/30-MCP-客户端与服务端](docs/30-MCP-客户端与服务端.md) —— M7：MCP 服务端与客户端验收
+- [docs/50-可观测性与工程化](docs/50-可观测性与工程化.md) —— M8：统一错误、成本、指标、限流
 
 ## 目录
 
@@ -147,5 +165,6 @@ dev/polaris-ai
 - ✅ M5 工具调用（2026-11-16 验证通过）
 - ✅ M6 RAG 基础链路（2026-11-25：本地嵌入 + 检索问答，Hit@4 10/10）
 - ✅ M7 MCP 服务端（2026-11-27：streamable HTTP，跨进程工具调用验收通过）
+- ✅ M8 可观测性与工程化（2026-11-30：统一错误、启动校验、成本指标、限流）
 
 完整计划见 [docs/03-路线图与里程碑](docs/03-路线图与里程碑.md)。
