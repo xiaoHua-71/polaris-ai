@@ -23,7 +23,11 @@ spring:
     openai:
       api-key: ${DEEPSEEK_API_KEY:}
       base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      timeout: ${DEEPSEEK_TIMEOUT:60s}
+      max-retries: ${DEEPSEEK_MAX_RETRIES:2}
       chat:
+        timeout: ${DEEPSEEK_CHAT_TIMEOUT:60s}
+        max-retries: ${DEEPSEEK_MAX_RETRIES:2}
         options:
           model: ${DEEPSEEK_MODEL:deepseek-chat}
           temperature: 0.7
@@ -56,11 +60,30 @@ polaris:
   tools:
     # 逗号分隔的工具分组，留空表示加载全部
     groups: ${TOOL_GROUPS:}
+  pricing:
+    # 示例单价：CNY / 1K tokens，按 provider 官网自行更新
+    currency: CNY
+    models:
+      deepseek-chat:
+        input-per-1k: 0.002
+        output-per-1k: 0.008
+      deepseek-flash:
+        input-per-1k: 0.001
+        output-per-1k: 0.002
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    requests-per-minute: ${RATE_LIMIT_RPM:120}
   rag:
     enabled: ${RAG_ENABLED:true}
     top-k: ${RAG_TOP_K:4}
     similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.0}
     knowledge-location: ${RAG_KNOWLEDGE_LOCATION:classpath:knowledge/*.md}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
 
 logging:
   level:

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 
 import com.xiaohua.polaris.observability.PromptTraceAdvisor;
 import com.xiaohua.polaris.observability.TraceAdvisor;
+import com.xiaohua.polaris.observability.UsageRecorder;
 
 @Configuration(proxyBeanMethods = false)
 public class ChatClientConfig {
@@ -27,8 +28,8 @@ public class ChatClientConfig {
     }
 
     @Bean
-    TraceAdvisor traceAdvisor() {
-        return new TraceAdvisor();
+    TraceAdvisor traceAdvisor(UsageRecorder usageRecorder) {
+        return new TraceAdvisor(usageRecorder);
     }
 
     @Bean

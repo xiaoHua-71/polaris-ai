@@ -36,6 +36,16 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
 
     private static final Logger log = LoggerFactory.getLogger(TraceAdvisor.class);
 
+    private final UsageRecorder usageRecorder;
+
+    public TraceAdvisor() {
+        this(null);
+    }
+
+    public TraceAdvisor(UsageRecorder usageRecorder) {
+        this.usageRecorder = usageRecorder;
+    }
+
     @Override
     public String getName() {
         return "trace";
@@ -52,13 +62,25 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
         long start = System.nanoTime();
         logRequest(conversationId, chatClientRequest);
 
-        ChatClientResponse response = callAdvisorChain.nextCall(chatClientRequest);
+        ChatClientResponse response;
+        try {
+            response = callAdvisorChain.nextCall(chatClientRequest);
+        }
+        catch (RuntimeException error) {
+            recordUsage(conversationId, null, "ERROR", null, elapsedMillis(start),
+                    null, null, null, error.getClass().getSimpleName());
+            throw error;
+        }
 
+        long latency = elapsedMillis(start);
         log.debug("模型响应，conversationId={}，耗时={}ms，finishReason={}，model={}，tokens={}/{}/{}，文本预览={}",
-                conversationId, elapsedMillis(start), finishReason(response.chatResponse()),
+                conversationId, latency, finishReason(response.chatResponse()),
                 model(response.chatResponse()), promptTokens(response.chatResponse()),
                 completionTokens(response.chatResponse()), totalTokens(response.chatResponse()),
                 preview(text(response.chatResponse())));
+        recordUsage(conversationId, response.chatResponse(), "SUCCESS", finishReason(response.chatResponse()),
+                latency, promptTokens(response.chatResponse()), completionTokens(response.chatResponse()),
+                totalTokens(response.chatResponse()), null);
         return response;
     }
 
@@ -87,24 +109,48 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
                         }
                     })
                     .transform(flux -> new ChatClientMessageAggregator()
-                            .aggregateChatClientResponse(flux, aggregated -> log.debug(
-                                    "流式响应完成，conversationId={}，耗时={}ms，块数={}，finishReason={}，model={}，"
-                                            + "tokens={}/{}/{}，文本预览={}",
-                                    conversationId, elapsedMillis(start), chunks.get(),
-                                    lastFinishReason.get(), model(aggregated.chatResponse()),
-                                    promptTokens(aggregated.chatResponse()),
-                                    completionTokens(aggregated.chatResponse()),
-                                    totalTokens(aggregated.chatResponse()),
-                                    preview(text(aggregated.chatResponse())))))
-                    .doOnError(error -> log.warn("流式调用失败，conversationId={}，耗时={}ms",
-                            conversationId, elapsedMillis(start), error))
+                            .aggregateChatClientResponse(flux, aggregated -> {
+                                long latency = elapsedMillis(start);
+                                log.debug(
+                                        "流式响应完成，conversationId={}，耗时={}ms，块数={}，finishReason={}，model={}，"
+                                                + "tokens={}/{}/{}，文本预览={}",
+                                        conversationId, latency, chunks.get(),
+                                        lastFinishReason.get(), model(aggregated.chatResponse()),
+                                        promptTokens(aggregated.chatResponse()),
+                                        completionTokens(aggregated.chatResponse()),
+                                        totalTokens(aggregated.chatResponse()),
+                                        preview(text(aggregated.chatResponse())));
+                                recordUsage(conversationId, aggregated.chatResponse(), "SUCCESS",
+                                        lastFinishReason.get(), latency,
+                                        promptTokens(aggregated.chatResponse()),
+                                        completionTokens(aggregated.chatResponse()),
+                                        totalTokens(aggregated.chatResponse()), null);
+                            }))
+                    .doOnError(error -> {
+                        log.warn("流式调用失败，conversationId={}，耗时={}ms",
+                                conversationId, elapsedMillis(start), error);
+                        recordUsage(conversationId, null, "ERROR", null, elapsedMillis(start),
+                                null, null, null, error.getClass().getSimpleName());
+                    })
                     .doFinally(signal -> {
                         if (signal == SignalType.CANCEL) {
+                            long latency = elapsedMillis(start);
                             log.debug("流式调用取消，conversationId={}，耗时={}ms，块数={}",
-                                    conversationId, elapsedMillis(start), chunks.get());
+                                    conversationId, latency, chunks.get());
+                            recordUsage(conversationId, null, "CANCELLED", null, latency,
+                                    null, null, null, null);
                         }
                     });
         });
+    }
+
+    private void recordUsage(String conversationId, ChatResponse response, String outcome, String finishReason,
+            long latencyMs, Integer promptTokens, Integer completionTokens, Integer totalTokens, String errorType) {
+        if (usageRecorder == null) {
+            return;
+        }
+        usageRecorder.record(new UsageRecord(model(response), conversationId, outcome, finishReason, latencyMs,
+                promptTokens, completionTokens, totalTokens, errorType));
     }
 
     private static void logRequest(String conversationId, ChatClientRequest request) {
