@@ -14,7 +14,7 @@
 - **可对照**：与 LangChain4j 项目 star-knowledge-assistant 同题实现，看清两个框架的取舍
 - **诚实边界**：单机实验项目，不追求生产可用；没实测过的结论一律标注「待验证」
 
-目前已走完 M0–M8，M9 前端演示为可选项。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
+目前已走完 M0–M9：后端 M0–M8 是 Spring AI 全链路，M9 是独立前端仓库 `dev/polaris-ai-front` 的最小演示页面（含 MCP 协议控制台）。如果你正在做 Spring AI 选型，或想找一个从 0 到 1 的 LLM 应用参考实现，可以从这里开始。
 
 ## 技术栈
 
@@ -28,6 +28,7 @@
 | MCP | 服务端（streamable HTTP，`/api/mcp`），暴露只读工具 |
 | 观测 | Actuator + Micrometer，`ai_usage` 结构化日志，统一错误体 |
 | 数据库 | MySQL 8（多轮记忆，库 `polaris_ai`，表 `chat_message`） |
+| 前端演示 | React 19 + Vite 8 + Ant Design 6（独立仓库 `dev/polaris-ai-front`） |
 | 构建 | Maven |
 
 ## 启动
