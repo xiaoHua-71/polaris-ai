@@ -84,6 +84,13 @@ polaris:
     top-k: ${RAG_TOP_K:4}
     similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.0}
     knowledge-location: ${RAG_KNOWLEDGE_LOCATION:classpath:knowledge/*.md}
+    rerank:
+      # 本地 cross-encoder 重排；需先下载 bge-reranker-base（见 docs/21）
+      enabled: ${RAG_RERANK_ENABLED:false}
+      model-uri: ${RAG_RERANK_MODEL_URI:file:./models/bge-reranker-base/model_quantized.onnx}
+      tokenizer-uri: ${RAG_RERANK_TOKENIZER_URI:file:./models/bge-reranker-base/tokenizer.json}
+      candidate-k: ${RAG_RERANK_CANDIDATE_K:8}
+      max-length: ${RAG_RERANK_MAX_LENGTH:512}
 
 management:
   endpoints:
