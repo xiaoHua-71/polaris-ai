@@ -54,9 +54,15 @@ spring:
       maximum-pool-size: 5
 
 polaris:
+  auth:
+    # 配置后 /chat、/rag、/mcp 需要 X-API-Key 头（或 Authorization: Bearer）；留空则关闭（仅本机开发）
+    api-key: ${POLARIS_API_KEY:}
   chat:
     memory:
       max-messages: ${CHAT_MEMORY_MAX_MESSAGES:20}
+      # 最后一条消息超过该小时数未更新的会话会被清理；<=0 关闭
+      ttl-hours: ${CHAT_MEMORY_TTL_HOURS:168}
+      cleanup-interval-minutes: ${CHAT_MEMORY_CLEANUP_INTERVAL_MINUTES:60}
   tools:
     # 逗号分隔的工具分组，留空表示加载全部
     groups: ${TOOL_GROUPS:}
