@@ -49,6 +49,8 @@ curl -L -o models/bge-small-zh-v1.5/tokenizer.json \
 export JAVA_HOME=/e/Java/jdk-21.0.5
 export DEEPSEEK_API_KEY=<your-key>
 export MYSQL_PASSWORD=<your-mysql-password>
+# 可选：设置后 /chat、/rag、/mcp 需请求头 X-API-Key: <key>；留空则关闭鉴权（仅本机开发）
+# export POLARIS_API_KEY=<optional-key>
 mvn spring-boot:run
 ```
 
@@ -57,6 +59,8 @@ mvn spring-boot:run
 服务端口 `8103`，上下文路径 `/api`。MySQL 地址、库名、用户名可分别用 `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USERNAME` 覆盖，默认 `localhost:3306/polaris_ai`、`root`。
 
 > M8 起**缺 `DEEPSEEK_API_KEY` 会直接启动失败**；MySQL 不可用也会启动失败（M2 起）。错误 key / 错误 model 在第一次调用时返回可区分的 502 错误。
+>
+> 鉴权与留存：设置 `POLARIS_API_KEY` 后 `/chat`、`/rag`、`/mcp` 需 `X-API-Key`（或 Bearer）；会话记忆默认 7 天未活动即清理（`CHAT_MEMORY_TTL_HOURS` 可调）。详见 [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md)。
 
 ## 接口
 
