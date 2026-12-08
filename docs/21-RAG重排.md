@@ -15,7 +15,7 @@
 
 ## 3. 本项目怎么落地
 
-- `rag/Reranker`：重排接口；`rag/CrossEncoderReranker`：ONNX Runtime 1.20 + DJL HuggingFaceTokenizer 0.36 实现，`encode(query, passage)` 得 pair 编码。
+- `rag/Reranker`：重排接口；`rag/CrossEncoderReranker`：ONNX Runtime 1.20 + DJL HuggingFaceTokenizer 0.36 实现。2026-12-08 起用 `batchEncode(PairList)` 一次编码全部候选，再把候选 padding 到同长做**一次** ONNX 前向，替代逐条推理。
 - **默认关闭**（`polaris.rag.rerank.enabled=false`），避免没下载模型时启动失败；开启且模型文件缺失则在启动失败（与 embedding 缺失一致，不静默降级）。
 - **RAG 链路重构**：从 `QuestionAnswerAdvisor`（内部把检索与 prompt 注入绑在一起）改为显式三步——`向量召回 candidate-k →（可选）重排 → 截 top-k → 拼上下文 → 生成`。原因：重排必须插在「检索」和「注入 prompt」之间，`QuestionAnswerAdvisor` 无法拦截。
 - 重排开启时召回 `candidate-k`（默认 8）再重排取 `top-k`（默认 4）；关闭时直接取向量 `top-k`，行为与 M6 一致。
@@ -41,18 +41,21 @@ RagController.chat:
   return { content, sources(score = 重排分数) }
 ```
 
-cross-encoder 单次打分：
+cross-encoder 批量打分：
 
 ```
-encoding = tokenizer.encode(query, passage)        // ids / attention_mask / (token_type_ids)
-logits   = onnxSession.run({input_ids, attention_mask, ...})
-score    = sigmoid(logits[0][0])
+encodings = tokenizer.batchEncode(PairList(query, passage...))   // 一次 JNI 调用
+ids / mask / type 按 batch 内最长序列补齐到同长 [N, L]
+logits    = onnxSession.run({input_ids, attention_mask, ...})    // 一次前向
+scores[i] = sigmoid(logits[i][0])
 ```
+
+> padding 到 batch 最长序列会让量化模型输出有约 1e-3 的数值漂移，排序不受影响。
 
 ## 5. 边界、已知限制、坑
 
 - **只重排、不召回**：候选集里没有正确片段，重排也救不了；单路向量仍可能漏召回（混合检索/BM25 未做）。
-- **延迟**：每个候选一次前向；`candidate-k` 越大越慢，量化模型 CPU 可跑但仍有额外开销（未做压测）。
+- **延迟**：8 个候选实测「逐条 154.2ms vs 批量 118.3ms」（5 轮取最小值，本机 CPU + 量化模型），批量约省 23%；仍与 `candidate-k` 正相关，未做并发压测。
 - **截断**：pair 编码 `max-length=512`，超长片段尾部被切，可能丢信息。
 - **模型文件 ~266MB**：需单独下载，`models/` 已 gitignore，发布不带。
 - **分数语义**：重排分是 cross-encoder 相关性，不是校准概率，只用于排序/展示；与旧向量 score 不可直接比较。
@@ -71,6 +74,18 @@ score    = sigmoid(logits[0][0])
 | `/api/rag/chat`「RAG 的 topK 默认是多少？」 | 答「默认 topK 是 4」；source[0]=polaris-rag.md 检索与回答 分数 **0.9967**，其余 ~0.0009 |
 | `/api/rag/chat`「向量库用的是什么存储？」 | 答「SimpleVectorStore，内存，启动重建」；source[0] 分数 0.998 |
 | 未覆盖 | 重排对延迟的影响、candidate-k 不同取值的召回/排序对比、生成质量逐题评分 |
+
+### 批量推理改造（2026-12-08）
+
+| 项目 | 结果 |
+|---|---|
+| `mvn test`（重排默认关） | 通过，98 个测试，4 个冒烟跳过 |
+| `RAG_RERANK_SMOKE=true` | 通过；8 个候选的批分数与逐条分数误差 <0.01，排序一致 |
+| 耗时（8 候选，5 轮取最小） | 逐条 154.2ms → 批量 118.3ms（约 -23%） |
+| 数值漂移 | 批/单条最大差约 0.003（量化 + padding），只影响展示分数，不影响排序 |
+| 未覆盖 | `candidate-k` 变化下的延迟曲线、并发压测 |
+
+> 与相似度阈值的关系：`0.35` 的向量阈值在重排开启时作用于候选召回；重排本身不做阈值截断，低分候选仍会进入 top-k。若要拦截「同技术领域但知识库未覆盖」的问题，需要额外阈值化重排分（未实现）。
 
 ## 怎么跑
 

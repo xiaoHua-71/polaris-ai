@@ -220,7 +220,7 @@ POST /api/rag/chat {message}
 | `spring.ai.embedding.transformer.cache.enabled` | `true` | ONNX 资源缓存 |
 | `spring.ai.embedding.transformer.cache.directory` | `.cache/onnx` | 缓存目录 |
 | `polaris.rag.top-k` | `4` | 检索条数 |
-| `polaris.rag.similarity-threshold` | `0.0`（先接受全部，校准后再调） | 相似度阈值 |
+| `polaris.rag.similarity-threshold` | `0.35`（2026-12-08 按分数分布校准） | 相似度阈值，低于该值的片段不进入上下文 |
 | `polaris.rag.chunk-size` | `200` | 切片 token 上限 |
 | `polaris.rag.knowledge-location` | `classpath:knowledge/*.md` | 语料位置 |
 
@@ -323,7 +323,7 @@ spring:
 | `bge-small-zh-v1.5` 的 ONNX 与 tokenizer 能被 `TransformersEmbeddingModel` 加载 | 启动并向量化文本，维度应为 512 | ✅ 2026-11-25，维度 512；输入 `input_ids/attention_mask/token_type_ids`，输出 `last_hidden_state` |
 | Spring AI 的池化方式对 bge 是否够用 | 同义句相似度对比 | ✅ 2026-11-25，同义句余弦高于无关句；检索 Hit@4 10/10 |
 | Markdown 切片数量与长度分布 | 打印 chunk 统计 | ✅ 2026-11-25，3 篇文档 → 12 个 chunk（`chunk-size=200`） |
-| topK / threshold 的合理值 | 10 条评估集的 Hit@4 与分数分布 | 🚧 Hit@4 10/10；threshold 仍为 0.0，未按分数分布校准 |
+| topK / threshold 的合理值 | 10 条评估集的 Hit@4 与分数分布 | ✅ 2026-12-08，Hit@4 10/10；阈值 0.35 下命中不变，天气/电影类域外召回为空；通用技术类域外仍会误召回（分数 0.63），阈值不能替代重排 |
 | 检索是否真的被模型使用 | 开/关 RAG 对照 | ✅ 2026-11-25，同一问题：开 RAG 答「4」，关 RAG 答「没有统一默认值」 |
 | 启动加载耗时 | 启动日志计时 | ✅ 2026-11-25，含加载 12 个 chunk 的启动耗时 7.99 s（本机缓存已就绪；冷启动未单独测） |
 | 断网可运行 | 下载模型后断网启动并提问 | ⬜ 未测 |
@@ -335,6 +335,7 @@ spring:
 
 - ✅ 知识库导入成功：3 篇 Markdown → 12 个 chunk；
 - ✅ 10 条问题 Hit@4 = 10/10（2026-11-25，本地 bge-small-zh-v1.5）；
+- ✅ 阈值 `0.35`（2026-12-08 校准）：10 条域内问题 Hit@4 仍为 10/10，「天气」「电影」类域外问题召回为空；
 - 🚧 10 条问题的回答正确率未逐条人工评分；只做了 1 题开/关检索对照；
 - ✅ 关闭检索对照：同一问题开 RAG 答「4」，关 RAG 答「没有统一默认值」；
 - ✅ 单元测试不加载真实 ONNX，`mvn test` 全绿；真实模型测试由 `RAG_SMOKE=true` 手动触发；
@@ -357,6 +358,21 @@ spring:
 
 > 口径：`topK=4`，命中位置是期望来源第一次出现的排名（1 起）；0 表示未命中。Hit@4 = 10/10。
 > 语料只有 3 篇，topK=4 会返回大部分文档，因此该结果证明「链路可用」，**不能**当作通用检索质量基准。评估集后续应扩充语料与问题。
+
+### 分数分布与阈值（2026-12-08）
+
+`RAG_SMOKE=true` 的评估现在会打印每条问题的 top-4 相似度，并额外跑 3 条域外问题。样本（`bge-small-zh-v1.5` + `SimpleVectorStore` 余弦）：
+
+| 类别 | top-1 相似度 | 说明 |
+|---|---|---|
+| 10 条域内问题 | 0.4879 – 0.6744 | 最低为「工具结果太长会怎么处理？」 |
+| 域外「今天上海天气怎么样？」 | 0.2354 | 判断为无关，可过滤 |
+| 域外「推荐一部好看的科幻电影」 | 0.1833 | 判断为无关，可过滤 |
+| 域外「如何用 Python 读取 Excel 文件？」 | 0.6282 | **误召回**：通用技术问题与域内分数重叠 |
+
+结论：取 `0.35` 可过滤明显无关话题，且不损失 10 条评估命中；但它**不能**区分「同属技术领域但知识库没覆盖」的问题——这类问题要靠重排分数（见 [21-RAG重排](21-RAG重排.md)）或阈值化重排分拦截。换嵌入模型或大幅扩充语料后需重新校准。
+
+复现：`RAG_SMOKE=true RAG_EVAL_THRESHOLD=0.35 mvn -Dtest=RagRetrievalSmokeTest test`。
 
 ## ⑦ 文件规划
 
