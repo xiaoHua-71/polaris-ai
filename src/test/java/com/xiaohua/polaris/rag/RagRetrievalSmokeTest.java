@@ -35,6 +35,14 @@ class RagRetrievalSmokeTest {
             new Case("RAG 使用什么向量库？", "polaris-rag.md"),
             new Case("换嵌入模型后为什么要重建索引？", "polaris-rag.md"));
 
+    private static final List<String> NEGATIVE_QUESTIONS = List.of(
+            "今天上海天气怎么样？",
+            "推荐一部好看的科幻电影",
+            "如何用 Python 读取 Excel 文件？");
+
+    private static final double THRESHOLD =
+            Double.parseDouble(System.getenv().getOrDefault("RAG_EVAL_THRESHOLD", "0.0"));
+
     @Test
     void reportsHitAt4ForLocalModel() throws Exception {
         TransformersEmbeddingModel model = new TransformersEmbeddingModel();
@@ -52,16 +60,26 @@ class RagRetrievalSmokeTest {
                 List<Document> documents = vectorStore.similaritySearch(SearchRequest.builder()
                         .query(testCase.question())
                         .topK(4)
+                        .similarityThreshold(THRESHOLD)
                         .build());
                 int rank = rank(documents, testCase.expectedSource());
                 if (rank > 0) {
                     hits++;
                 }
-                System.out.printf("RAG_EVAL\trank=%d\texpected=%s\tquestion=%s%n",
-                        rank, testCase.expectedSource(), testCase.question());
+                System.out.printf("RAG_EVAL\trank=%d\texpected=%s\ttopScores=%s\tquestion=%s%n",
+                        rank, testCase.expectedSource(), scores(documents), testCase.question());
             }
-            System.out.printf("RAG_EVAL_SUMMARY\tchunks=%d\thitAt4=%d/%d%n",
-                    chunks, hits, CASES.size());
+            for (String question : NEGATIVE_QUESTIONS) {
+                List<Document> documents = vectorStore.similaritySearch(SearchRequest.builder()
+                        .query(question)
+                        .topK(4)
+                        .similarityThreshold(THRESHOLD)
+                        .build());
+                System.out.printf("RAG_EVAL_NEGATIVE\ttopScores=%s\tquestion=%s%n",
+                        scores(documents), question);
+            }
+            System.out.printf("RAG_EVAL_SUMMARY\tchunks=%d\thitAt4=%d/%d\tthreshold=%.2f%n",
+                    chunks, hits, CASES.size(), THRESHOLD);
 
             assertThat(hits).isGreaterThanOrEqualTo(8);
         }
@@ -77,5 +95,13 @@ class RagRetrievalSmokeTest {
             }
         }
         return 0;
+    }
+
+    private static String scores(List<Document> documents) {
+        return documents.stream()
+                .map(document -> String.format("%.4f",
+                        document.getScore() == null ? 0.0 : document.getScore()))
+                .toList()
+                .toString();
     }
 }

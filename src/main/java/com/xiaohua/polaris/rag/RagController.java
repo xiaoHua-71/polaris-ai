@@ -44,7 +44,7 @@ public class RagController {
             Optional<Reranker> reranker,
             @Value("${polaris.rag.top-k:4}") int topK,
             @Value("${polaris.rag.rerank.candidate-k:8}") int candidateK,
-            @Value("${polaris.rag.similarity-threshold:0.0}") double similarityThreshold) {
+            @Value("${polaris.rag.similarity-threshold:0.35}") double similarityThreshold) {
         this.ragChatClient = ragChatClient;
         this.ragVectorStore = ragVectorStore;
         this.reranker = reranker.orElse(null);

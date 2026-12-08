@@ -10,7 +10,7 @@
 
 ## 检索与回答
 
-检索用向量相似度召回，默认 topK 是 4，相似度阈值默认 0.0。可选开启本地 cross-encoder 重排（bge-reranker-base，默认关闭），开启时先召回更多候选再重排取 topK。命中的资料会被拼进 prompt，模型只根据这些资料回答。接口是 POST /api/rag/chat，返回 content 和 sources，sources 包含来源文件、标题、chunk 序号和分数。
+检索用向量相似度召回，默认 topK 是 4，相似度阈值默认 0.35。可选开启本地 cross-encoder 重排（bge-reranker-base，默认关闭），开启时先召回更多候选再重排取 topK。命中的资料会被拼进 prompt，模型只根据这些资料回答。接口是 POST /api/rag/chat，返回 content 和 sources，sources 包含来源文件、标题、chunk 序号和分数。
 
 ## 评估与重建
 
