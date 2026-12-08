@@ -11,6 +11,7 @@ import java.util.Map;
 
 import ai.djl.huggingface.tokenizers.Encoding;
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer;
+import ai.djl.util.PairList;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OnnxValue;
 import ai.onnxruntime.OrtEnvironment;
@@ -84,51 +85,92 @@ public class CrossEncoderReranker implements Reranker {
         if (documents == null || documents.isEmpty() || topK <= 0) {
             return List.of();
         }
+        List<String> passages = documents.stream().map(Document::getText).toList();
+        double[] scores = scoreAll(query, passages);
         List<Document> scored = new ArrayList<>(documents.size());
-        for (Document document : documents) {
-            scored.add(document.mutate().score(score(query, document.getText())).build());
+        for (int i = 0; i < documents.size(); i++) {
+            scored.add(documents.get(i).mutate().score(scores[i]).build());
         }
         scored.sort(Comparator.comparingDouble(
                 (Document document) -> document.getScore() == null ? 0.0 : document.getScore()).reversed());
         return scored.size() > topK ? new ArrayList<>(scored.subList(0, topK)) : scored;
     }
 
-    double score(String query, String passage) {
+    /** 对一组候选做一次 batch 前向，返回与 passages 等长的 sigmoid 分数。 */
+    double[] scoreAll(String query, List<String> passages) {
+        if (passages.isEmpty()) {
+            return new double[0];
+        }
+        String safeQuery = query == null ? "" : query;
+        PairList<String, String> pairs = new PairList<>(passages.size());
+        for (String passage : passages) {
+            pairs.add(safeQuery, passage == null ? "" : passage);
+        }
+        Encoding[] encodings = tokenizer.batchEncode(pairs);
+        int batch = encodings.length;
+        int length = 0;
+        for (Encoding encoding : encodings) {
+            length = Math.max(length, encoding.getIds().length);
+        }
+        if (length == 0) {
+            return new double[batch];
+        }
+        long[] ids = new long[batch * length];
+        long[] masks = new long[batch * length];
+        long[] types = new long[batch * length];
+        for (int row = 0; row < batch; row++) {
+            Encoding encoding = encodings[row];
+            int offset = row * length;
+            System.arraycopy(encoding.getIds(), 0, ids, offset, encoding.getIds().length);
+            System.arraycopy(encoding.getAttentionMask(), 0, masks, offset, encoding.getAttentionMask().length);
+            long[] typeIds = encoding.getTypeIds();
+            System.arraycopy(typeIds, 0, types, offset, typeIds.length);
+        }
+        Map<String, OnnxTensor> inputs = new HashMap<>();
         try {
-            Encoding encoding = tokenizer.encode(
-                    query == null ? "" : query, passage == null ? "" : passage);
-            Map<String, OnnxTensor> inputs = new HashMap<>();
             for (String name : session.getInputNames()) {
                 if (name.contains("input_ids")) {
-                    inputs.put(name, longTensor(encoding.getIds()));
+                    inputs.put(name, longTensor(ids, batch, length));
                 } else if (name.contains("attention_mask")) {
-                    inputs.put(name, longTensor(encoding.getAttentionMask()));
+                    inputs.put(name, longTensor(masks, batch, length));
                 } else if (name.contains("token_type_ids")) {
-                    inputs.put(name, longTensor(encoding.getTypeIds()));
+                    inputs.put(name, longTensor(types, batch, length));
                 }
             }
             try (OrtSession.Result result = session.run(inputs)) {
-                return sigmoid(firstLogit((OnnxTensor) result.get(0)));
-            } finally {
-                inputs.values().forEach(OnnxTensor::close);
+                return toScores((OnnxTensor) result.get(0), batch);
             }
         } catch (OrtException ex) {
             throw new IllegalStateException("重排推理失败", ex);
+        } finally {
+            inputs.values().forEach(OnnxTensor::close);
         }
     }
 
-    private OnnxTensor longTensor(long[] values) throws OrtException {
-        return OnnxTensor.createTensor(environment, LongBuffer.wrap(values),
-                new long[] {1, values.length});
+    double score(String query, String passage) {
+        double[] scores = scoreAll(query, List.of(passage == null ? "" : passage));
+        return scores.length == 0 ? 0.0 : scores[0];
     }
 
-    private static float firstLogit(OnnxTensor tensor) throws OrtException {
+    private OnnxTensor longTensor(long[] values, int rows, int cols) throws OrtException {
+        return OnnxTensor.createTensor(environment, LongBuffer.wrap(values), new long[] {rows, cols});
+    }
+
+    private static double[] toScores(OnnxTensor tensor, int batch) throws OrtException {
         Object value = tensor.getValue();
         if (value instanceof float[][] matrix) {
-            return matrix[0][0];
+            double[] scores = new double[batch];
+            for (int i = 0; i < batch; i++) {
+                scores[i] = sigmoid(matrix[i][0]);
+            }
+            return scores;
         }
-        if (value instanceof float[] array) {
-            return array[0];
+        if (value instanceof float[] flat) {
+            double[] scores = new double[batch];
+            for (int i = 0; i < batch; i++) {
+                scores[i] = sigmoid(flat[i]);
+            }
+            return scores;
         }
         throw new IllegalStateException("非预期的重排输出类型：" + value.getClass());
     }
