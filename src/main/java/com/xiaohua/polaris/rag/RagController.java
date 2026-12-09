@@ -38,19 +38,22 @@ public class RagController {
     private final int topK;
     private final int candidateK;
     private final double similarityThreshold;
+    private final double rerankMinScore;
 
     public RagController(@Qualifier("ragChatClient") ChatClient ragChatClient,
             @Qualifier("ragVectorStore") VectorStore ragVectorStore,
             Optional<Reranker> reranker,
             @Value("${polaris.rag.top-k:4}") int topK,
             @Value("${polaris.rag.rerank.candidate-k:8}") int candidateK,
-            @Value("${polaris.rag.similarity-threshold:0.35}") double similarityThreshold) {
+            @Value("${polaris.rag.similarity-threshold:0.35}") double similarityThreshold,
+            @Value("${polaris.rag.rerank.min-score:0.1}") double rerankMinScore) {
         this.ragChatClient = ragChatClient;
         this.ragVectorStore = ragVectorStore;
         this.reranker = reranker.orElse(null);
         this.topK = Math.max(1, topK);
         this.candidateK = Math.max(this.topK, candidateK);
         this.similarityThreshold = similarityThreshold;
+        this.rerankMinScore = Math.max(0.0, rerankMinScore);
     }
 
     @PostMapping("/chat")
@@ -81,7 +84,13 @@ public class RagController {
             return List.of();
         }
         if (reranker != null) {
-            return reranker.rerank(query, found, topK);
+            List<Document> reranked = reranker.rerank(query, found, topK);
+            if (rerankMinScore <= 0) {
+                return reranked;
+            }
+            return reranked.stream()
+                    .filter(document -> document.getScore() != null && document.getScore() >= rerankMinScore)
+                    .toList();
         }
         return found.size() > topK ? new ArrayList<>(found.subList(0, topK)) : found;
     }

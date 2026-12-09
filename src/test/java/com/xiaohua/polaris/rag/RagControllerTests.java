@@ -35,7 +35,7 @@ class RagControllerTests {
         when(chatClient.prompt().user(anyString()).call().chatResponse())
                 .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("根据资料回答")))));
 
-        RagController controller = new RagController(chatClient, vectorStore, Optional.empty(), 4, 8, 0.0);
+        RagController controller = new RagController(chatClient, vectorStore, Optional.empty(), 4, 8, 0.0, 0.0);
         RagResponse actual = controller.chat(new RagRequest("topK 默认多少？"));
 
         assertThat(actual.content()).isEqualTo("根据资料回答");
@@ -55,7 +55,7 @@ class RagControllerTests {
                 docs.get(1).mutate().score(0.9).build(),
                 docs.get(0).mutate().score(0.2).build());
 
-        RagController controller = new RagController(chatClient, vectorStore, Optional.of(reranker), 4, 8, 0.0);
+        RagController controller = new RagController(chatClient, vectorStore, Optional.of(reranker), 4, 8, 0.0, 0.0);
         RagResponse actual = controller.chat(new RagRequest("问题"));
 
         assertThat(actual.sources()).extracting(RagSource::source).containsExactly("b.md", "a.md");
@@ -65,7 +65,7 @@ class RagControllerTests {
     @Test
     void rejectsBlankMessage() {
         RagController controller = new RagController(
-                mock(ChatClient.class), mock(VectorStore.class), Optional.empty(), 4, 8, 0.0);
+                mock(ChatClient.class), mock(VectorStore.class), Optional.empty(), 4, 8, 0.0, 0.0);
 
         assertThatThrownBy(() -> controller.chat(new RagRequest(" ")))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
@@ -77,12 +77,32 @@ class RagControllerTests {
     @Test
     void rejectsTooLongMessage() {
         RagController controller = new RagController(
-                mock(ChatClient.class), mock(VectorStore.class), Optional.empty(), 4, 8, 0.0);
+                mock(ChatClient.class), mock(VectorStore.class), Optional.empty(), 4, 8, 0.0, 0.0);
 
         assertThatThrownBy(() -> controller.chat(new RagRequest("x".repeat(2001))))
                 .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
                     assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(ex.getReason()).contains("2000");
                 });
+    }
+
+    @Test
+    void dropsDocumentsBelowRerankMinScore() {
+        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        VectorStore vectorStore = mock(VectorStore.class);
+        Document first = new Document("片段A", Map.of("source", "a.md", "title", "A", "chunkIndex", 0));
+        Document second = new Document("片段B", Map.of("source", "b.md", "title", "B", "chunkIndex", 0));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(first, second));
+        when(chatClient.prompt().user(anyString()).call().chatResponse())
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("答")))));
+        Reranker reranker = (query, docs, topK) -> List.of(
+                docs.get(0).mutate().score(0.9).build(),
+                docs.get(1).mutate().score(0.05).build());
+
+        RagController controller = new RagController(
+                chatClient, vectorStore, Optional.of(reranker), 4, 8, 0.0, 0.1);
+        RagResponse actual = controller.chat(new RagRequest("问题"));
+
+        assertThat(actual.sources()).extracting(RagSource::source).containsExactly("a.md");
     }
 }

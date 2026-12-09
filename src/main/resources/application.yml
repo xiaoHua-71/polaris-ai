@@ -93,6 +93,9 @@ polaris:
       tokenizer-uri: ${RAG_RERANK_TOKENIZER_URI:file:./models/bge-reranker-base/tokenizer.json}
       candidate-k: ${RAG_RERANK_CANDIDATE_K:8}
       max-length: ${RAG_RERANK_MAX_LENGTH:512}
+      # 重排分下限：0.1 依据 10 条域内 + 3 条域外问题校准（域内期望 >=0.39，域外最高 0.028）；
+      # <=0 关闭过滤。仅在开启重排时生效。
+      min-score: ${RAG_RERANK_MIN_SCORE:0.1}
 
 management:
   endpoints:
