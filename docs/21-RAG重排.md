@@ -29,13 +29,16 @@
 | `polaris.rag.rerank.tokenizer-uri` | `file:./models/bge-reranker-base/tokenizer.json` | 本地 tokenizer |
 | `polaris.rag.rerank.candidate-k` | `8` | 召回候选数 |
 | `polaris.rag.rerank.max-length` | `512` | pair 编码截断长度 |
+| `polaris.rag.rerank.min-score` | `0.1` | 重排分下限，低于该值的片段被丢弃；`<=0` 关闭。仅在开启重排时生效 |
 
 ## 4. 数据结构与流程
 
 ```
 RagController.chat:
   found  = vectorStore.similaritySearch(topK = rerankEnabled ? candidateK : topK)
-  chosen = reranker != null ? reranker.rerank(query, found, topK) : found[0..topK]
+  chosen = reranker != null
+             ? reranker.rerank(query, found, topK) 再丢弃 score < min-score 的片段
+             : found[0..topK]
   prompt = 组装「资料[1..n] + 问题」
   answer = ragChatClient.prompt().user(prompt).call()
   return { content, sources(score = 重排分数) }
@@ -58,7 +61,7 @@ scores[i] = sigmoid(logits[i][0])
 - **延迟**：8 个候选实测「逐条 154.2ms vs 批量 118.3ms」（5 轮取最小值，本机 CPU + 量化模型），批量约省 23%；仍与 `candidate-k` 正相关，未做并发压测。
 - **截断**：pair 编码 `max-length=512`，超长片段尾部被切，可能丢信息。
 - **模型文件 ~266MB**：需单独下载，`models/` 已 gitignore，发布不带。
-- **分数语义**：重排分是 cross-encoder 相关性，不是校准概率，只用于排序/展示；与旧向量 score 不可直接比较。
+- **分数语义**：重排分是 cross-encoder 相关性，不是校准概率，用于排序、展示与 `min-score` 过滤；与旧向量 score 不可直接比较。
 - **链路变更**：移除了 `QuestionAnswerAdvisor`，`sources` 的 `score` 在开启重排时是重排分、关闭时是向量相似度——两者口径不同。语料 `polaris-rag.md` 中关于 QA advisor 的描述已同步更新。
 - **单实例、同步**：重排是同步阻塞；流式 RAG 仍不支持。
 
@@ -85,7 +88,19 @@ scores[i] = sigmoid(logits[i][0])
 | 数值漂移 | 批/单条最大差约 0.003（量化 + padding），只影响展示分数，不影响排序 |
 | 未覆盖 | `candidate-k` 变化下的延迟曲线、并发压测 |
 
-> 与相似度阈值的关系：`0.35` 的向量阈值在重排开启时作用于候选召回；重排本身不做阈值截断，低分候选仍会进入 top-k。若要拦截「同技术领域但知识库未覆盖」的问题，需要额外阈值化重排分（未实现）。
+> 与相似度阈值的关系：`0.35` 的向量阈值作用于候选召回，`min-score` 作用于重排后的分数。低于下限的片段不会进入 prompt；若全部被过滤，上下文为空，模型会回答「无法根据现有资料回答」。`min-score` 只在开启重排时生效。
+
+### 重排分阈值校准（2026-12-09）
+
+新增端到端评估 `RagRerankEvalSmokeTest`：本地 embedding 召回 `candidate-k=8`（向量阈值 0），再重排，打印 10 条域内 + 3 条域外问题的重排分。
+
+| 项目 | 结果 |
+|---|---|
+| 域内期望片段重排分 | 0.3939 – 0.9993（最低为「RAG 使用什么向量库？」） |
+| 域外最高重排分 | 0.0281（「如何用 Python 读取 Excel 文件？」） |
+| 阈值 `min-score=0.1` | 清掉全部 3 条域外误召回，且不丢域内期望片段；测试断言 `minExpected > 0.1 > maxNegative` |
+| 影响 | 过滤后 `sources` 可能少于 top-k，上下文变短、token 更省 |
+| 复现 | `RAG_RERANK_SMOKE=true mvn -Dtest=RagRerankEvalSmokeTest test` |
 
 ## 怎么跑
 
