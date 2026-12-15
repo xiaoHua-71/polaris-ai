@@ -49,7 +49,7 @@ curl -L -o models/bge-small-zh-v1.5/tokenizer.json \
 export JAVA_HOME=/e/Java/jdk-21.0.5
 export DEEPSEEK_API_KEY=<your-key>
 export MYSQL_PASSWORD=<your-mysql-password>
-# 可选：设置后 /chat、/rag、/mcp 需请求头 X-API-Key: <key>；留空则关闭鉴权（仅本机开发）
+# 可选：设置后 /chat、/rag、/mcp、/actuator 需请求头 X-API-Key: <key>（/actuator/health 除外）；留空则关闭鉴权（仅本机开发）
 # export POLARIS_API_KEY=<optional-key>
 mvn spring-boot:run
 ```
@@ -60,7 +60,7 @@ mvn spring-boot:run
 
 > M8 起**缺 `DEEPSEEK_API_KEY` 会直接启动失败**；MySQL 不可用也会启动失败（M2 起）。错误 key / 错误 model 在第一次调用时返回可区分的 502 错误。
 >
-> 鉴权与留存：设置 `POLARIS_API_KEY` 后 `/chat`、`/rag`、`/mcp` 需 `X-API-Key`（或 Bearer）；会话记忆默认 7 天未活动即清理（`CHAT_MEMORY_TTL_HOURS` 可调）。详见 [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md)。
+> 鉴权与留存：设置 `POLARIS_API_KEY` 后 `/chat`、`/rag`、`/mcp`、`/actuator` 需 `X-API-Key`（或 Bearer），`/actuator/health` 保持开放；会话记忆默认 7 天未活动即清理（`CHAT_MEMORY_TTL_HOURS` 可调）。详见 [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md)、[docs/52-部署前安全加固](docs/52-部署前安全加固.md)。
 
 ## 接口
 
@@ -75,7 +75,7 @@ curl -X POST http://localhost:8103/api/chat \
   -d '{"message":"用一句话介绍你自己","conversationId":"11111111-1111-1111-1111-111111111111"}'
 # {"content":"..."}
 
-# 流式对话（SSE：delta / done / error）
+# 流式对话（SSE：delta / done / error；error 事件为 {code,message,traceId}）
 curl -N -X POST http://localhost:8103/api/chat/stream \
   -H 'Content-Type: application/json' \
   -d '{"message":"用一句话介绍你自己","conversationId":"11111111-1111-1111-1111-111111111111"}'
@@ -111,13 +111,14 @@ curl -X POST http://localhost:8103/api/rag/chat \
 
 ```bash
 curl http://localhost:8103/api/actuator/health
+# 配置了 POLARIS_API_KEY 时，metrics 需带 -H "X-API-Key: $POLARIS_API_KEY"
 curl http://localhost:8103/api/actuator/metrics/polaris.ai.tokens
 curl http://localhost:8103/api/actuator/metrics/polaris.ai.cost
 ```
 
-每次模型调用会输出一行 `ai_usage ...` 日志，包含模型、耗时、prompt/completion tokens 与估算成本。本地限流默认 120 次/分钟，可用 `RATE_LIMIT_RPM` 覆盖。
+每次模型调用会输出一行 `ai_usage ...` 日志，包含模型、耗时、prompt/completion tokens 与估算成本。本地限流默认 120 次/分钟（按客户端 IP 分桶），可用 `RATE_LIMIT_RPM` 覆盖。
 
-MCP 服务端不走普通 REST curl；应用启动后端点位于 `/api/mcp`（streamable HTTP），暴露 `getCurrentTime` / `calculate`。用真实的 MCP SDK 客户端验收：
+MCP 服务端不走普通 REST curl；应用启动后端点位于 `/api/mcp`（streamable HTTP），只暴露显式清单 `MCP_EXPOSED_GROUPS`（默认 `time,calc`）中的工具（`getCurrentTime` / `calculate`）。用真实的 MCP SDK 客户端验收：
 
 ```bash
 MCP_SMOKE=true JAVA_HOME=/e/Java/jdk-21.0.5 mvn -Dtest=McpServerSmokeTest test
@@ -136,6 +137,8 @@ MCP_SMOKE=true JAVA_HOME=/e/Java/jdk-21.0.5 mvn -Dtest=McpServerSmokeTest test
 - [docs/20-RAG-概述](docs/20-RAG-概述.md) —— M6：本地嵌入、切片、检索与评估
 - [docs/30-MCP-客户端与服务端](docs/30-MCP-客户端与服务端.md) —— M7：MCP 服务端与客户端验收
 - [docs/50-可观测性与工程化](docs/50-可观测性与工程化.md) —— M8：统一错误、成本、指标、限流
+- [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md) —— 加固：API Key、TTL 清理、MCP 限流
+- [docs/52-部署前安全加固](docs/52-部署前安全加固.md) —— 加固：流式错误脱敏、Actuator 鉴权、按 IP 限流、MCP 显式暴露
 
 ## 目录
 

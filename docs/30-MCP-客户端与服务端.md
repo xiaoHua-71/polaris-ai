@@ -76,7 +76,7 @@ M5 的工具只属于 Polaris 自己：模型在 `/chat/tools` 里调用，外�
   - `McpServerStreamableHttpWebMvcAutoConfiguration`（默认协议）；
   - `McpServerSseWebMvcAutoConfiguration`（旧 SSE，已 deprecated）；
   - `McpServerStatelessWebMvcAutoConfiguration`（无状态变体）。
-- **工具来源**：`ToolCallbackConverterAutoConfiguration` 会把容器里的 `ToolCallback` / `ToolCallbackProvider` 自动转成 MCP tools。项目已有的 `ToolConfig#toolCallbackProvider` 会被直接暴露，不需要为 MCP 重写一份。
+- **工具来源**：`ToolCallbackConverterAutoConfiguration` 默认会把容器里的 `ToolCallback` / `ToolCallbackProvider` 自动转成 MCP tools。本项目自 2026-12-15 起关闭该自动转换（`spring.ai.mcp.server.tool-callback-converter=false`）与 `@McpTool` 注解扫描，改由 `McpToolConfig` 按 `polaris.mcp.exposed-groups` 显式生成 `List<SyncToolSpecification>` Bean；`McpServerAutoConfiguration` 会收集该类型 Bean 注册工具。
 - 关键配置（`McpServerProperties` / `McpServerStreamableHttpProperties`）：
 
 | 配置 | 默认值 | 说明 |
@@ -89,7 +89,9 @@ M5 的工具只属于 Polaris 自己：模型在 `/chat/tools` 里调用，外�
 | `spring.ai.mcp.server.streamable-http.mcp-endpoint` | `/mcp` | 相对 servlet context path |
 | `spring.ai.mcp.server.sse-endpoint` | `/sse` | 旧 SSE，已 deprecated |
 | `spring.ai.mcp.server.expose-mcp-client-tools` | `false` | 是否把下游 MCP 客户端的工具再次暴露 |
-| `spring.ai.mcp.server.annotation-scanner.enabled` | `true` | 是否扫描 `@McpTool` 等注解 |
+| `spring.ai.mcp.server.tool-callback-converter` | `true`（本项目显式设 `false`） | 是否把容器内 `ToolCallbackProvider` 自动转成 MCP tools |
+| `spring.ai.mcp.server.annotation-scanner.enabled` | `true`（本项目显式设 `false`） | 是否扫描 `@McpTool` 等注解 |
+| `polaris.mcp.exposed-groups` | `time,calc`（本项目新增） | MCP 显式暴露清单；`MCP_EXPOSED_GROUPS` 覆盖 |
 
 ### 客户端
 
@@ -120,8 +122,8 @@ M5 的工具只属于 Polaris 自己：模型在 `/chat/tools` 里调用，外�
 |---|---|---|---|
 | 角色 | **只做服务端**，把现有时间 / 计算工具暴露出去 | 同时做客户端；先做客户端 | 路线图允许「至少一种角色」；现有工具是可直接复用的资产，不依赖外部 MCP 服务。客户端角色等有具体外部服务端要接时再做 |
 | 传输 | **streamable HTTP**（默认） | stdio；SSE | 项目是 Web 应用，复用 8103 端口与 `/api` 上下文；stdio 要拉子进程；SSE 在 2.0.2 服务端属性中已 deprecated |
-| 工具来源 | 直接复用 `ToolConfig#toolCallbackProvider` | 另写 `@McpTool` / 新 `ToolCallbackProvider` | 单一事实来源：MCP 与 `/chat/tools` 暴露同一批工具，schema 不会漂移；`TruncatingToolCallback` 截断也一并生效 |
-| 鉴权 | **无** | API key / OAuth | 单机实验项目，只在本机验证；对外部署前必须补，文档列入风险 |
+| 工具来源 | `McpToolConfig` 按 `polaris.mcp.exposed-groups` 显式生成 `List<SyncToolSpecification>`；关闭自动转换与注解扫描 | 框架自动转换全部 `ToolCallbackProvider`；另写 `@McpTool` | 暴露面可控：新增工具分组不会被悄悄暴露；仍复用 `ToolRegistry` 与 `TruncatingToolCallback`，schema 不会漂移 |
+| 鉴权 / 限流 | 共享 API Key + 按 IP 固定窗口（本进程） | 无鉴权 / OAuth / 网关层 | 2026-12-03 接入 `ApiKeyFilter`、`RateLimitFilter`；2026-12-15 MCP 暴露面显式化。详见 [51](51-鉴权与记忆留存.md)、[52](52-部署前安全加固.md) |
 | 客户端 | 不放进产品代码 | 新增 `/chat/mcp` 与 MCP 客户端配置 | 同应用内客户端连自己会在启动顺序上打架；没有外部 MCP 服务端时，生产化的客户端没有真实消费场景 |
 | 验收 | **测试 JVM 里用 MCP SDK 作为真实客户端** | curl 手写 JSON-RPC；MCP Inspector | SDK 客户端与标准客户端行为一致，能覆盖 initialize / tools/list / tools/call；`curl` 还要自己维护会话与 Accept 头 |
 
@@ -171,9 +173,16 @@ spring:
         version: 0.0.1
         protocol: streamable
         type: sync
+        tool-callback-converter: false
+        annotation-scanner:
+          enabled: false
         instructions: "Polaris 只读工具：查询时间、计算算术表达式。"
         streamable-http:
           mcp-endpoint: /mcp
+
+polaris:
+  mcp:
+    exposed-groups: ${MCP_EXPOSED_GROUPS:time,calc}
 ```
 
 > 不添加 `spring-ai-starter-mcp-client`，产品代码里没有 MCP 客户端 Bean。
@@ -195,7 +204,7 @@ spring:
 
 - 不做 MCP 客户端角色（不接外部 MCP 服务端，不新增 `/chat/mcp`）；
 - 不做 resources / prompts；
-- 不做鉴权、限流、审计；
+- 不做调用审计（鉴权与限流已由 51/52 覆盖，工具调用明细不落盘）；
 - 不做写操作工具与人工确认；
 - 不做动态工具增删通知（`tool-change-notification` 未启用）；
 - 不把 MCP 工具接入现有模型对话链路（`/chat/tools` 仍用本地工具）。
@@ -203,9 +212,9 @@ spring:
 ### 坑
 
 1. **服务端默认开启，暴露面变大**
-   - 现象：加完 starter 没写配置，`/api/mcp` 已可访问。
-   - 原因：`spring.ai.mcp.server.enabled` 默认 `true`，且自动转换所有 `ToolCallbackProvider`。
-   - 规避：显式配置 `name` / `version` / `protocol`，并在部署边界上限制端口；未来若新增 provider，要重新审视暴露面。
+   - 现象：加完 starter 没写配置，`/api/mcp` 已可访问，且容器里所有 `ToolCallbackProvider`、`@McpTool` 都会被暴露。
+   - 原因：`spring.ai.mcp.server.enabled` 默认 `true`，框架有自动转换与注解扫描两条隐式暴露通道。
+   - 规避：显式配置 `name` / `version` / `protocol`；`tool-callback-converter=false` + `annotation-scanner.enabled=false`，只通过 `McpToolConfig` 与 `polaris.mcp.exposed-groups` 暴露；新增工具分组时显式决定是否加入清单。
 
 2. **外部调用绕过内部护栏**
    - 现象：MCP 客户端可以无限次调用工具，`spring.ai.tools.limits` 不生效。
@@ -245,8 +254,8 @@ spring:
 | streamable HTTP 跨进程调用成功 | SDK 客户端 `tools/call calculate` 返回 60 | ✅ 2026-11-27，`(12+3)*4` 返回含 `60`，`isError=false` |
 | 工具异常时的 MCP 返回形态 | 调 `1/0`，记录 `isError` 与文本 | ✅ 2026-11-27，`isError=true` |
 | 客户端初始化结果中的 server name / version | `initialize()` 断言 | ✅ name = `polaris-mcp-server` |
-| 无鉴权时的暴露边界 | 本机验证；不做公网暴露 | ⬜ 未做公网/鉴权验证；当前仅本机 |
-| 与 `@McpTool` 注解扫描方式并存是否会重复暴露 | 当前不用注解，未验证 | ⬜ 未验证 |
+| 无鉴权时的暴露边界 | 本机验证；不做公网暴露 | ✅ 2026-12-03 已接入鉴权与限流；2026-12-15 显式暴露清单（见 [52](52-部署前安全加固.md)） |
+| 与 `@McpTool` 注解扫描方式并存是否会重复暴露 | 当前不用注解，未验证 | ✅ 2026-12-15 已关闭注解扫描，不再并存 |
 
 ## ⑥ 验证记录（2026-11-27）
 
@@ -261,4 +270,12 @@ spring:
 | 异常路径 | `calculate("1/0")` → `isError=true`，进程不崩 |
 | 环境 | JDK 21.0.5、Spring Boot 4.1.2、Spring AI 2.0.2、MCP SDK 2.1.0、streamable HTTP |
 
-> 验收未覆盖：真实第三方 MCP 客户端（如 MCP Inspector）、鉴权、限流、resources / prompts、客户端角色。
+> 验收未覆盖：真实第三方 MCP 客户端（如 MCP Inspector）、resources / prompts、客户端角色。
+
+### 2026-12-15 · 暴露面显式化
+
+| 项目 | 结果 |
+|---|---|
+| 自动转换 / 注解扫描 | 均已关闭，启动日志无 `No tool methods found` 警告 |
+| 默认分组（8105） | `Registered tools: 2`；`MCP_SMOKE=true` 验收通过（`getCurrentTime`、`calculate`） |
+| `MCP_EXPOSED_GROUPS=time`（8106） | `Registered tools: 1`；tools/list 只返回 `getCurrentTime` |
