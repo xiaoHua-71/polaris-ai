@@ -67,6 +67,40 @@ class ApiKeyFilterTests {
     }
 
     @Test
+    void protectsActuatorMetrics() throws Exception {
+        ApiKeyFilter filter = new ApiKeyFilter("secret");
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(protectedRequest("GET", "/actuator/metrics/polaris.ai.tokens"),
+                response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentAsString()).contains("UNAUTHORIZED");
+    }
+
+    @Test
+    void acceptsKeyForActuatorMetrics() throws Exception {
+        ApiKeyFilter filter = new ApiKeyFilter("secret");
+        MockHttpServletRequest request = protectedRequest("GET", "/actuator/metrics");
+        request.addHeader(ApiKeyFilter.HEADER, "secret");
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void leavesActuatorHealthOpen() throws Exception {
+        ApiKeyFilter filter = new ApiKeyFilter("secret");
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(protectedRequest("GET", "/actuator/health"), response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void leavesUnprotectedPathsOpen() throws Exception {
         ApiKeyFilter filter = new ApiKeyFilter("secret");
 

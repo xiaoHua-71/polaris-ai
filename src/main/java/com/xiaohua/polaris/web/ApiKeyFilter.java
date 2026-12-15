@@ -20,9 +20,9 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 共享密钥鉴权。配置 polaris.auth.api-key 后，/chat、/rag、/mcp 需要携带
- * {@code X-API-Key}（或 {@code Authorization: Bearer}）。未配置时关闭，
- * 仅建议本机开发使用。
+ * 共享密钥鉴权。配置 polaris.auth.api-key 后，/chat、/rag、/mcp、/actuator 需要携带
+ * {@code X-API-Key}（或 {@code Authorization: Bearer}）；/actuator/health 保持公开。
+ * 未配置时关闭，仅建议本机开发使用。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -50,7 +50,11 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     }
 
     private static boolean isProtected(String path) {
-        return path.startsWith("/chat") || path.startsWith("/rag") || path.startsWith("/mcp");
+        if (path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
+            return false;
+        }
+        return path.startsWith("/chat") || path.startsWith("/rag") || path.startsWith("/mcp")
+                || path.startsWith("/actuator");
     }
 
     @Override
