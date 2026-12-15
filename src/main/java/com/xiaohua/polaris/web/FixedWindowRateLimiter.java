@@ -28,4 +28,8 @@ final class FixedWindowRateLimiter {
         count++;
         return true;
     }
+
+    synchronized boolean isExpired(long nowMillis) {
+        return nowMillis - windowStart >= windowMillis;
+    }
 }

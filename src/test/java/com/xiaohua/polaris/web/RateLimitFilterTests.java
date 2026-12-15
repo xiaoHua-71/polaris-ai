@@ -24,6 +24,24 @@ class RateLimitFilterTests {
     }
 
     @Test
+    void limitsEachClientIpIndependently() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter(1);
+
+        MockHttpServletResponse first = new MockHttpServletResponse();
+        filter.doFilter(chatRequest("10.0.0.1"), first, new MockFilterChain());
+        assertThat(first.getStatus()).isEqualTo(200);
+
+        MockHttpServletResponse other = new MockHttpServletResponse();
+        filter.doFilter(chatRequest("10.0.0.2"), other, new MockFilterChain());
+        assertThat(other.getStatus()).isEqualTo(200);
+
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        filter.doFilter(chatRequest("10.0.0.1"), blocked, new MockFilterChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getContentAsString()).contains("RATE_LIMITED");
+    }
+
+    @Test
     void limitsMcpPath() throws Exception {
         RateLimitFilter filter = new RateLimitFilter(1);
 
@@ -51,8 +69,13 @@ class RateLimitFilterTests {
     }
 
     private static MockHttpServletRequest chatRequest() {
+        return chatRequest("127.0.0.1");
+    }
+
+    private static MockHttpServletRequest chatRequest(String remoteAddr) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/chat");
         request.setServletPath("/chat");
+        request.setRemoteAddr(remoteAddr);
         return request;
     }
 
