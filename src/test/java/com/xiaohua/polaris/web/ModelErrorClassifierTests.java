@@ -122,6 +122,27 @@ class ModelErrorClassifierTests {
     }
 
     @Test
+    void doesNotLeakRawErrorMessage() {
+        var result = ModelErrorClassifier.classify(
+                new IllegalStateException("provider detail: apiKey=secret"));
+
+        assertThat(result.code()).isEqualTo("MODEL_ERROR");
+        assertThat(result.message()).doesNotContain("provider", "apiKey", "secret");
+    }
+
+    @Test
+    void unwrapsCompletionExceptionToClassifyModelError() {
+        UnauthorizedException unauthorized = mock(UnauthorizedException.class);
+        when(unauthorized.statusCode()).thenReturn(401);
+
+        var result = ModelErrorClassifier.classify(
+                new java.util.concurrent.CompletionException(unauthorized));
+
+        assertThat(result.code()).isEqualTo("MODEL_AUTH_FAILED");
+        assertThat(result.message()).doesNotContain("401", "Authentication Fails");
+    }
+
+    @Test
     void mapsGenericServiceError() {
         OpenAIServiceException error = mock(OpenAIServiceException.class);
         when(error.statusCode()).thenReturn(500);

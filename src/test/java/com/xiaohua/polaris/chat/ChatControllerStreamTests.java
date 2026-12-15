@@ -34,7 +34,8 @@ class ChatControllerStreamTests {
     void mapsStreamEventTypesToSseEventNames() {
         assertThat(ChatController.eventName(new ChatStreamEvent.Delta("你"))).isEqualTo("delta");
         assertThat(ChatController.eventName(new ChatStreamEvent.Done("c1"))).isEqualTo("done");
-        assertThat(ChatController.eventName(new ChatStreamEvent.Error("失败"))).isEqualTo("error");
+        assertThat(ChatController.eventName(new ChatStreamEvent.Error("MODEL_ERROR", "失败", "t1")))
+                .isEqualTo("error");
     }
 
     @Test
@@ -45,8 +46,9 @@ class ChatControllerStreamTests {
                 .isEqualTo("{\"content\":\"你\"}");
         assertThat(mapper.writeValueAsString(new ChatStreamEvent.Done("c1")))
                 .isEqualTo("{\"conversationId\":\"c1\"}");
-        assertThat(mapper.writeValueAsString(new ChatStreamEvent.Error("失败")))
-                .isEqualTo("{\"message\":\"失败\"}");
+        assertThat(mapper.writeValueAsString(
+                new ChatStreamEvent.Error("MODEL_ERROR", "失败", "trace-1")))
+                .isEqualTo("{\"code\":\"MODEL_ERROR\",\"message\":\"失败\",\"traceId\":\"trace-1\"}");
     }
 
     private void assertBadRequest(ChatRequest request, String reason) {

@@ -15,48 +15,60 @@ import com.openai.errors.RateLimitException;
 import com.openai.errors.UnauthorizedException;
 import org.springframework.http.HttpStatus;
 
-final class ModelErrorClassifier {
+public final class ModelErrorClassifier {
 
-    record ModelError(HttpStatus status, String code, String message) {
+    public record ModelError(HttpStatus status, String code, String message) {
     }
 
     private ModelErrorClassifier() {
     }
 
-    static ModelError classify(Throwable error) {
+    public static ModelError classify(Throwable error) {
         if (isTimeout(error)) {
             return new ModelError(HttpStatus.GATEWAY_TIMEOUT, "MODEL_TIMEOUT",
                     "模型调用超时，请稍后重试");
         }
-        if (error instanceof OpenAIServiceException service) {
+        Throwable modelError = modelCause(error);
+        if (modelError instanceof OpenAIServiceException service) {
             int status = service.statusCode();
             if (status == 401 || status == 403
-                    || error instanceof UnauthorizedException || error instanceof PermissionDeniedException) {
+                    || modelError instanceof UnauthorizedException
+                    || modelError instanceof PermissionDeniedException) {
                 return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_AUTH_FAILED",
                         "模型鉴权失败，请检查 DEEPSEEK_API_KEY 是否有效");
             }
-            if (status == 404 || error instanceof NotFoundException) {
+            if (status == 404 || modelError instanceof NotFoundException) {
                 return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_NOT_FOUND",
                         "模型不存在或不可用，请检查 DEEPSEEK_MODEL");
             }
-            if (status == 429 || error instanceof RateLimitException) {
+            if (status == 429 || modelError instanceof RateLimitException) {
                 return new ModelError(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_RATE_LIMITED",
                         "模型服务限流，请稍后重试");
             }
-            if (status == 400 && error instanceof BadRequestException && looksLikeModelError(error.getMessage())) {
+            if (status == 400 && modelError instanceof BadRequestException
+                    && looksLikeModelError(modelError.getMessage())) {
                 return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_NOT_FOUND",
                         "模型不存在或不可用，请检查 DEEPSEEK_MODEL");
             }
             return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_ERROR", "模型调用失败，请稍后重试");
         }
-        if (error instanceof OpenAIIoException) {
+        if (modelError instanceof OpenAIIoException) {
             return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_UNAVAILABLE",
                     "模型服务不可达，请检查网络或 DEEPSEEK_BASE_URL");
         }
-        if (error instanceof OpenAIException) {
-            return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_ERROR", "模型调用失败，请稍后重试");
-        }
         return new ModelError(HttpStatus.BAD_GATEWAY, "MODEL_ERROR", "模型调用失败，请稍后重试");
+    }
+
+    private static Throwable modelCause(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof OpenAIException) {
+                return current;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+        return error;
     }
 
     private static boolean looksLikeModelError(String message) {

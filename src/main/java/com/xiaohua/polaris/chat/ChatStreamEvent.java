@@ -9,6 +9,6 @@ public sealed interface ChatStreamEvent
     record Done(String conversationId) implements ChatStreamEvent {
     }
 
-    record Error(String message) implements ChatStreamEvent {
+    record Error(String code, String message, String traceId) implements ChatStreamEvent {
     }
 }

@@ -1,7 +1,9 @@
 package com.xiaohua.polaris.chat;
 
 import java.io.IOException;
+import java.util.UUID;
 
+import com.xiaohua.polaris.web.ModelErrorClassifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -86,8 +88,13 @@ public class ChatController {
         subscription.update(tokens.subscribe(
                 token -> send(emitter, subscription, new ChatStreamEvent.Delta(token)),
                 error -> {
-                    log.error("流式对话失败，conversationId={}", request.conversationId(), error);
-                    send(emitter, subscription, new ChatStreamEvent.Error("模型调用失败：" + error.getMessage()));
+                    ModelErrorClassifier.ModelError modelError = ModelErrorClassifier.classify(error);
+                    String traceId = UUID.randomUUID().toString();
+                    log.error("流式对话失败 traceId={} code={} status={} conversationId={}",
+                            traceId, modelError.code(), modelError.status().value(),
+                            request.conversationId(), error);
+                    send(emitter, subscription,
+                            new ChatStreamEvent.Error(modelError.code(), modelError.message(), traceId));
                     emitter.complete();
                 },
                 () -> {
@@ -101,7 +108,7 @@ public class ChatController {
         return switch (event) {
             case ChatStreamEvent.Delta(String content) -> "delta";
             case ChatStreamEvent.Done(String conversationId) -> "done";
-            case ChatStreamEvent.Error(String message) -> "error";
+            case ChatStreamEvent.Error(String code, String message, String traceId) -> "error";
         };
     }
 
