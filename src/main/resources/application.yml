@@ -43,6 +43,10 @@ spring:
         version: 0.0.1
         protocol: streamable
         type: sync
+        # 工具只从 McpToolConfig 的显式清单暴露，关闭框架的两条自动暴露通道
+        tool-callback-converter: false
+        annotation-scanner:
+          enabled: false
         instructions: "Polaris 只读工具：查询指定时区当前时间、计算算术表达式。"
         streamable-http:
           mcp-endpoint: /mcp
@@ -66,6 +70,9 @@ polaris:
   tools:
     # 逗号分隔的工具分组，留空表示加载全部
     groups: ${TOOL_GROUPS:}
+  mcp:
+    # MCP 显式暴露的工具分组（逗号分隔）；只有列出的分组会出现在 /mcp tools/list
+    exposed-groups: ${MCP_EXPOSED_GROUPS:time,calc}
   pricing:
     # 示例单价：CNY / 1K tokens，按 provider 官网自行更新
     currency: CNY
