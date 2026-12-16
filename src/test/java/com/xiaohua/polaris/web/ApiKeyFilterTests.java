@@ -101,6 +101,16 @@ class ApiKeyFilterTests {
     }
 
     @Test
+    void protectsConversationUsageEndpoint() throws Exception {
+        ApiKeyFilter filter = new ApiKeyFilter("secret");
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(protectedRequest("GET", "/usage/conversation/c1"), response, new MockFilterChain());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+    }
+
+    @Test
     void leavesUnprotectedPathsOpen() throws Exception {
         ApiKeyFilter filter = new ApiKeyFilter("secret");
 

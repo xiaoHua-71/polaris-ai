@@ -17,10 +17,13 @@ public class UsageRecorder {
 
     private final MeterRegistry meterRegistry;
     private final PricingProperties pricing;
+    private final ConversationUsageRepository conversationUsageRepository;
 
-    public UsageRecorder(MeterRegistry meterRegistry, PricingProperties pricing) {
+    public UsageRecorder(MeterRegistry meterRegistry, PricingProperties pricing,
+            ConversationUsageRepository conversationUsageRepository) {
         this.meterRegistry = meterRegistry;
         this.pricing = pricing;
+        this.conversationUsageRepository = conversationUsageRepository;
     }
 
     public void record(UsageRecord usage) {
@@ -59,6 +62,31 @@ public class UsageRecorder {
                     .register(meterRegistry)
                     .increment();
         }
+        recordConversationUsage(usage, cost);
+    }
+
+    private void recordConversationUsage(UsageRecord usage, BigDecimal cost) {
+        String conversationId = usage.conversationId();
+        if (!"SUCCESS".equals(usage.outcome()) || conversationId == null
+                || conversationId.isBlank() || "-".equals(conversationId)) {
+            return;
+        }
+        long promptTokens = tokens(usage.promptTokens());
+        long completionTokens = tokens(usage.completionTokens());
+        long totalTokens = usage.totalTokens() == null
+                ? promptTokens + completionTokens
+                : tokens(usage.totalTokens());
+        try {
+            conversationUsageRepository.add(conversationId, promptTokens, completionTokens, totalTokens,
+                    cost == null ? BigDecimal.ZERO : cost, pricing.getCurrency());
+        }
+        catch (RuntimeException error) {
+            log.warn("会话用量写入失败 conversationId={}：{}", conversationId, error.toString());
+        }
+    }
+
+    private static long tokens(Integer value) {
+        return value == null ? 0 : Math.max(0, value);
     }
 
     private void incrementTokens(String model, String type, Integer tokens) {
