@@ -2,6 +2,9 @@ package com.xiaohua.polaris.tool;
 
 import java.util.List;
 
+import com.xiaohua.polaris.observability.ToolUsageRecorder;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,9 @@ class ToolRegistryTests {
     @BeforeAll
     static void setUp() {
         context = new AnnotationConfigApplicationContext();
-        context.register(ToolRegistry.class, TimeTools.class, CalculatorTools.class, FakeTools.class);
+        context.registerBean(MeterRegistry.class, SimpleMeterRegistry::new);
+        context.register(ToolRegistry.class, TimeTools.class, CalculatorTools.class, FakeTools.class,
+                ToolUsageRecorder.class);
         context.refresh();
         registry = context.getBean(ToolRegistry.class);
     }
@@ -53,6 +58,18 @@ class ToolRegistryTests {
     @Test
     void wrapsEveryCallbackWithTruncation() {
         assertThat(registry.callbacks(List.of())).allMatch(callback -> callback instanceof TruncatingToolCallback);
+    }
+
+    @Test
+    void recordsToolMetricsWhenCalled() {
+        ToolCallback calculate = registry.callbacks(List.of("calc")).getFirst();
+
+        assertThat(calculate.call("{\"expression\":\"(12+3)*4\"}")).isEqualTo("60");
+
+        SimpleMeterRegistry meters = context.getBean(SimpleMeterRegistry.class);
+        assertThat(meters.get("polaris.ai.tool.duration")
+                .tag("tool", "calculate").tag("outcome", "SUCCESS")
+                .timer().count()).isEqualTo(1);
     }
 
     private static List<String> names(List<ToolCallback> callbacks) {
