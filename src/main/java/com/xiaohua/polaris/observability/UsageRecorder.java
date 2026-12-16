@@ -31,11 +31,12 @@ public class UsageRecorder {
         String currency = cost == null ? "-" : pricing.getCurrency();
 
         log.info("ai_usage model={} outcome={} latencyMs={} promptTokens={} completionTokens={} "
-                        + "totalTokens={} cost={} currency={} conversationId={} finishReason={} errorType={}",
+                        + "totalTokens={} cost={} currency={} conversationId={} finishReason={} errorType={} traceId={}",
                 text(usage.model()), text(usage.outcome()), usage.latencyMs(),
                 text(usage.promptTokens()), text(usage.completionTokens()), text(usage.totalTokens()),
                 cost == null ? "-" : cost.toPlainString(), currency,
-                text(usage.conversationId()), text(usage.finishReason()), text(usage.errorType()));
+                text(usage.conversationId()), text(usage.finishReason()), text(usage.errorType()),
+                text(usage.traceId()));
 
         String model = text(usage.model());
         Timer.builder("polaris.ai.call.duration")

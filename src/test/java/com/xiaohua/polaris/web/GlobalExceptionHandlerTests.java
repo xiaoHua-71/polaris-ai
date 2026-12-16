@@ -1,7 +1,9 @@
 package com.xiaohua.polaris.web;
 
 import com.openai.errors.UnauthorizedException;
+import com.xiaohua.polaris.observability.TraceId;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -71,5 +73,19 @@ class GlobalExceptionHandlerTests {
         assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
         assertThat(response.getBody().message()).doesNotContain("secret detail");
         assertThat(response.getBody().traceId()).isNotBlank();
+    }
+
+    @Test
+    void reusesCurrentMdcTraceId() {
+        MDC.put(TraceId.MDC_KEY, "trace-from-filter");
+        try {
+            var response = handler.handleUnexpected(new RuntimeException("boom"), request);
+
+            assertThat(response.getBody()).isNotNull();
+            assertThat(response.getBody().traceId()).isEqualTo("trace-from-filter");
+        }
+        finally {
+            MDC.remove(TraceId.MDC_KEY);
+        }
     }
 }

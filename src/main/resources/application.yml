@@ -113,3 +113,5 @@ management:
 logging:
   level:
     com.xiaohua.polaris: debug
+  pattern:
+    correlation: "[%X{traceId:-}] "

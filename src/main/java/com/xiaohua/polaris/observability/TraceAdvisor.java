@@ -59,6 +59,7 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
     @Override
     public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain callAdvisorChain) {
         String conversationId = conversationId(chatClientRequest);
+        String traceId = TraceId.currentOrDash();
         long start = System.nanoTime();
         logRequest(conversationId, chatClientRequest);
 
@@ -68,7 +69,7 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
         }
         catch (RuntimeException error) {
             recordUsage(conversationId, null, "ERROR", null, elapsedMillis(start),
-                    null, null, null, error.getClass().getSimpleName());
+                    null, null, null, error.getClass().getSimpleName(), traceId);
             throw error;
         }
 
@@ -80,7 +81,7 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
                 preview(text(response.chatResponse())));
         recordUsage(conversationId, response.chatResponse(), "SUCCESS", finishReason(response.chatResponse()),
                 latency, promptTokens(response.chatResponse()), completionTokens(response.chatResponse()),
-                totalTokens(response.chatResponse()), null);
+                totalTokens(response.chatResponse()), null, traceId);
         return response;
     }
 
@@ -89,6 +90,7 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
             StreamAdvisorChain streamAdvisorChain) {
         return Flux.defer(() -> {
             String conversationId = conversationId(chatClientRequest);
+            String traceId = TraceId.currentOrDash();
             long start = System.nanoTime();
             AtomicInteger chunks = new AtomicInteger();
             AtomicBoolean firstTokenLogged = new AtomicBoolean();
@@ -124,13 +126,13 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
                                         lastFinishReason.get(), latency,
                                         promptTokens(aggregated.chatResponse()),
                                         completionTokens(aggregated.chatResponse()),
-                                        totalTokens(aggregated.chatResponse()), null);
+                                        totalTokens(aggregated.chatResponse()), null, traceId);
                             }))
                     .doOnError(error -> {
                         log.warn("流式调用失败，conversationId={}，耗时={}ms",
                                 conversationId, elapsedMillis(start), error);
                         recordUsage(conversationId, null, "ERROR", null, elapsedMillis(start),
-                                null, null, null, error.getClass().getSimpleName());
+                                null, null, null, error.getClass().getSimpleName(), traceId);
                     })
                     .doFinally(signal -> {
                         if (signal == SignalType.CANCEL) {
@@ -138,19 +140,20 @@ public final class TraceAdvisor implements CallAdvisor, StreamAdvisor {
                             log.debug("流式调用取消，conversationId={}，耗时={}ms，块数={}",
                                     conversationId, latency, chunks.get());
                             recordUsage(conversationId, null, "CANCELLED", null, latency,
-                                    null, null, null, null);
+                                    null, null, null, null, traceId);
                         }
                     });
         });
     }
 
     private void recordUsage(String conversationId, ChatResponse response, String outcome, String finishReason,
-            long latencyMs, Integer promptTokens, Integer completionTokens, Integer totalTokens, String errorType) {
+            long latencyMs, Integer promptTokens, Integer completionTokens, Integer totalTokens, String errorType,
+            String traceId) {
         if (usageRecorder == null) {
             return;
         }
         usageRecorder.record(new UsageRecord(model(response), conversationId, outcome, finishReason, latencyMs,
-                promptTokens, completionTokens, totalTokens, errorType));
+                promptTokens, completionTokens, totalTokens, errorType, traceId));
     }
 
     private static void logRequest(String conversationId, ChatClientRequest request) {

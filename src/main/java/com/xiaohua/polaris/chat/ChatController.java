@@ -1,8 +1,8 @@
 package com.xiaohua.polaris.chat;
 
 import java.io.IOException;
-import java.util.UUID;
 
+import com.xiaohua.polaris.observability.TraceId;
 import com.xiaohua.polaris.web.ModelErrorClassifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -89,7 +89,7 @@ public class ChatController {
                 token -> send(emitter, subscription, new ChatStreamEvent.Delta(token)),
                 error -> {
                     ModelErrorClassifier.ModelError modelError = ModelErrorClassifier.classify(error);
-                    String traceId = UUID.randomUUID().toString();
+                    String traceId = TraceId.currentOrNew();
                     log.error("流式对话失败 traceId={} code={} status={} conversationId={}",
                             traceId, modelError.code(), modelError.status().value(),
                             request.conversationId(), error);

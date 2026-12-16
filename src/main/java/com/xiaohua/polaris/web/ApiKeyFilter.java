@@ -3,8 +3,8 @@ package com.xiaohua.polaris.web;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.UUID;
 
+import com.xiaohua.polaris.observability.TraceId;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -62,7 +62,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
         String provided = extractKey(request);
         if (provided == null || !matches(provided)) {
-            String traceId = UUID.randomUUID().toString();
+            String traceId = TraceId.currentOrNew();
             log.warn("鉴权失败 traceId={} path={}", traceId, request.getRequestURI());
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
             response.setContentType("application/json;charset=UTF-8");

@@ -23,8 +23,8 @@ public class ToolUsageRecorder {
     public void record(String tool, String outcome, long latencyMs, int resultChars, String errorType) {
         String toolTag = text(tool);
         String outcomeTag = text(outcome);
-        log.info("ai_tool tool={} outcome={} latencyMs={} resultChars={} errorType={}",
-                toolTag, outcomeTag, latencyMs, resultChars, text(errorType));
+        log.info("ai_tool tool={} outcome={} latencyMs={} resultChars={} errorType={} traceId={}",
+                toolTag, outcomeTag, latencyMs, resultChars, text(errorType), TraceId.currentOrDash());
 
         Timer.builder("polaris.ai.tool.duration")
                 .tag("tool", toolTag)

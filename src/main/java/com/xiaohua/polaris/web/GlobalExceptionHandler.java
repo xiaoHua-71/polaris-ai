@@ -1,8 +1,7 @@
 package com.xiaohua.polaris.web;
 
-import java.util.UUID;
-
 import com.openai.errors.OpenAIException;
+import com.xiaohua.polaris.observability.TraceId;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +48,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OpenAIException.class)
     public ResponseEntity<ApiErrorResponse> handleModelError(OpenAIException error, HttpServletRequest request) {
         ModelErrorClassifier.ModelError modelError = ModelErrorClassifier.classify(error);
-        String traceId = UUID.randomUUID().toString();
+        String traceId = TraceId.currentOrNew();
         log.error("模型调用失败 traceId={} code={} status={} path={}", traceId, modelError.code(),
                 modelError.status().value(), request.getRequestURI(), error);
         return ResponseEntity.status(modelError.status())
@@ -58,7 +57,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception error, HttpServletRequest request) {
-        String traceId = UUID.randomUUID().toString();
+        String traceId = TraceId.currentOrNew();
         log.error("未处理异常 traceId={} path={}", traceId, request.getRequestURI(), error);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ApiErrorResponse("INTERNAL_ERROR", "服务内部错误，请稍后重试", traceId));

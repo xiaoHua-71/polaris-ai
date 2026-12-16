@@ -2,9 +2,9 @@ package com.xiaohua.polaris.web;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.xiaohua.polaris.observability.TraceId;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -48,7 +48,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
         if (!tryAcquire(clientKey(request), System.currentTimeMillis())) {
-            String traceId = UUID.randomUUID().toString();
+            String traceId = TraceId.currentOrNew();
             log.warn("本地限流触发 traceId={} client={} path={} limitPerMinute={}",
                     traceId, clientKey(request), request.getRequestURI(), requestsPerMinute);
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());

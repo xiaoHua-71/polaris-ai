@@ -9,5 +9,6 @@ public record UsageRecord(
         Integer promptTokens,
         Integer completionTokens,
         Integer totalTokens,
-        String errorType) {
+        String errorType,
+        String traceId) {
 }

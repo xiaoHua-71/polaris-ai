@@ -29,7 +29,7 @@ class UsageRecorderTests {
         UsageRecorder recorder = recorder();
 
         recorder.record(new UsageRecord("deepseek-chat", "c1", "SUCCESS", "stop",
-                120, 1000, 500, 1500, null));
+                120, 1000, 500, 1500, null, "trace-1"));
 
         assertThat(registry.get("polaris.ai.call.duration")
                 .tag("model", "deepseek-chat").tag("outcome", "SUCCESS")
@@ -52,7 +52,7 @@ class UsageRecorderTests {
         UsageRecorder recorder = recorder();
 
         recorder.record(new UsageRecord("-", "c1", "ERROR", null,
-                50, null, null, null, "UnauthorizedException"));
+                50, null, null, null, "UnauthorizedException", "trace-2"));
 
         assertThat(registry.get("polaris.ai.errors")
                 .tag("model", "-").tag("outcome", "ERROR")
@@ -66,7 +66,7 @@ class UsageRecorderTests {
         UsageRecorder recorder = recorder();
 
         recorder.record(new UsageRecord("deepseek-chat", "-", "SUCCESS", "stop",
-                120, 100, 50, 150, null));
+                120, 100, 50, 150, null, "-"));
 
         verifyNoInteractions(conversationUsageRepository);
     }
@@ -78,7 +78,7 @@ class UsageRecorderTests {
                 .add(anyString(), anyLong(), anyLong(), anyLong(), any(BigDecimal.class), anyString());
 
         assertThatCode(() -> recorder.record(new UsageRecord("deepseek-chat", "c1", "SUCCESS", "stop",
-                120, 100, 50, 150, null)))
+                120, 100, 50, 150, null, "trace-3")))
                 .doesNotThrowAnyException();
     }
 

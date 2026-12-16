@@ -3,6 +3,7 @@ package com.xiaohua.polaris.observability;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -15,7 +16,9 @@ import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
@@ -137,6 +140,25 @@ class TraceAdvisorTests {
 
         assertThat(summary).isEqualTo("SYSTEM:你是 Polaris | USER:我叫 Alice | ASSISTANT:你好 Alice");
         assertThat(TraceAdvisor.summarizeMessages(List.of())).isEqualTo("-");
+    }
+
+    @Test
+    void passesCurrentTraceIdIntoUsageRecord() {
+        UsageRecorder recorder = mock(UsageRecorder.class);
+        TraceAdvisor tracedAdvisor = new TraceAdvisor(recorder);
+        CallAdvisorChain chain = mock(CallAdvisorChain.class);
+        when(chain.nextCall(any())).thenReturn(response("你好", "STOP", new DefaultUsage(10, 20, 30, null)));
+        MDC.put(TraceId.MDC_KEY, "trace-abc");
+        try {
+            tracedAdvisor.adviseCall(request("你好"), chain);
+        }
+        finally {
+            MDC.remove(TraceId.MDC_KEY);
+        }
+
+        ArgumentCaptor<UsageRecord> captor = ArgumentCaptor.forClass(UsageRecord.class);
+        verify(recorder).record(captor.capture());
+        assertThat(captor.getValue().traceId()).isEqualTo("trace-abc");
     }
 
     private static ChatClientRequest request(String message) {
