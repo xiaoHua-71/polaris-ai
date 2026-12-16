@@ -60,7 +60,7 @@ mvn spring-boot:run
 
 > M8 起**缺 `DEEPSEEK_API_KEY` 会直接启动失败**；MySQL 不可用也会启动失败（M2 起）。错误 key / 错误 model 在第一次调用时返回可区分的 502 错误。
 >
-> 鉴权与留存：设置 `POLARIS_API_KEY` 后 `/chat`、`/rag`、`/mcp`、`/actuator` 需 `X-API-Key`（或 Bearer），`/actuator/health` 保持开放；会话记忆默认 7 天未活动即清理（`CHAT_MEMORY_TTL_HOURS` 可调）。详见 [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md)、[docs/52-部署前安全加固](docs/52-部署前安全加固.md)。
+> 鉴权与留存：设置 `POLARIS_API_KEY` 后 `/chat`、`/rag`、`/mcp`、`/usage`、`/actuator` 需 `X-API-Key`（或 Bearer），`/actuator/health` 保持开放；会话记忆默认 7 天未活动即清理（`CHAT_MEMORY_TTL_HOURS` 可调）。详见 [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md)、[docs/52-部署前安全加固](docs/52-部署前安全加固.md)。
 
 ## 接口
 
@@ -116,7 +116,7 @@ curl http://localhost:8103/api/actuator/metrics/polaris.ai.tokens
 curl http://localhost:8103/api/actuator/metrics/polaris.ai.cost
 ```
 
-每次模型调用会输出一行 `ai_usage ...` 日志，包含模型、耗时、prompt/completion tokens 与估算成本。本地限流默认 120 次/分钟（按客户端 IP 分桶），可用 `RATE_LIMIT_RPM` 覆盖。
+每次模型调用会输出一行 `ai_usage ...` 日志，包含模型、耗时、prompt/completion tokens、估算成本与 traceId；工具调用输出 `ai_tool`，SDK 重试输出 `ai_retry`。每次请求响应头带 `X-Trace-Id`。会话累计用量/成本可通过 `GET /api/usage/conversation/{conversationId}` 查询（需先执行最新 `sql/schema.sql` 建 `conversation_usage` 表）。本地限流默认 120 次/分钟（按客户端 IP 分桶），可用 `RATE_LIMIT_RPM` 覆盖。
 
 MCP 服务端不走普通 REST curl；应用启动后端点位于 `/api/mcp`（streamable HTTP），只暴露显式清单 `MCP_EXPOSED_GROUPS`（默认 `time,calc`）中的工具（`getCurrentTime` / `calculate`）。用真实的 MCP SDK 客户端验收：
 
@@ -139,6 +139,7 @@ MCP_SMOKE=true JAVA_HOME=/e/Java/jdk-21.0.5 mvn -Dtest=McpServerSmokeTest test
 - [docs/50-可观测性与工程化](docs/50-可观测性与工程化.md) —— M8：统一错误、成本、指标、限流
 - [docs/51-鉴权与记忆留存](docs/51-鉴权与记忆留存.md) —— 加固：API Key、TTL 清理、MCP 限流
 - [docs/52-部署前安全加固](docs/52-部署前安全加固.md) —— 加固：流式错误脱敏、Actuator 鉴权、按 IP 限流、MCP 显式暴露
+- [docs/53-可观测性增强](docs/53-可观测性增强.md) —— 增强：工具级观测、重试统计、会话成本汇总、traceId 贯穿
 
 ## 目录
 
